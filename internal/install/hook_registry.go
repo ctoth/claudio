@@ -68,6 +68,7 @@ var OpenCodeHooks = []HookDefinition{
 	{Name: "UserPromptExpansion", DefaultEnabled: true},
 	{Name: "PreToolUse", DefaultEnabled: true},
 	{Name: "PostToolUse", DefaultEnabled: true},
+	{Name: "PostToolUseFailure", DefaultEnabled: true},
 	{Name: "PermissionRequest", DefaultEnabled: true},
 	{Name: "PermissionDenied", DefaultEnabled: true},
 	{Name: "SubagentStart", DefaultEnabled: true},

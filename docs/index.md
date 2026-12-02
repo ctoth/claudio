@@ -181,7 +181,8 @@ Command Code installs these default-enabled hooks:
 - `SessionStart`
 
 The OpenCode plugin sends `SessionStart`, `SessionDelete`, `UserPromptSubmit`,
-`UserPromptExpansion`, `PreToolUse`, `PostToolUse`, `PermissionRequest`,
+`UserPromptExpansion` (OpenCode 1 only), `PreToolUse`, `PostToolUse`,
+`PostToolUseFailure` (OpenCode 2 only), `PermissionRequest`,
 `PermissionDenied`, `SubagentStart`, `SubagentStop`, `TodoCreated`,
 `TodoCompleted`, `PreCompact`, `PostCompact`, `Stop`, and `StopFailure`.
 

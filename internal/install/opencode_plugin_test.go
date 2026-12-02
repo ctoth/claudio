@@ -35,7 +35,7 @@ func TestOpenCodePluginProjectPrecedence(t *testing.T) {
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 const [globalPath, projectPath, directory, worktree] = process.argv.slice(1);
-const load = async (path) => (await import(pathToFileURL(path))).ClaudioPlugin({ directory, worktree });
+const load = async (path) => (await import(pathToFileURL(path))).default.server({ directory, worktree });
 const active = (hooks) => Object.keys(hooks).length > 0;
 if (active(await load(globalPath)) || !active(await load(projectPath))) throw Error("project copy must win from subdirectory");
 writeFileSync(projectPath, "export const Mine = () => ({});\n");
@@ -72,7 +72,7 @@ func TestOpenCodePluginEventMapping(t *testing.T) {
 	script := `import { pathToFileURL } from "node:url";
 globalThis.sent = [];
 const [path, root] = process.argv.slice(1);
-const h = await (await import(pathToFileURL(path))).ClaudioPlugin({ directory: root, worktree: root });
+const h = await (await import(pathToFileURL(path))).default.server({ directory: root, worktree: root });
 const ev = (type, properties) => h.event({ event: { type, properties } });
 const todo = (status) => ({ content: "t", status, priority: "high" });
 await h["experimental.session.compacting"]({ sessionID: "s" }, { context: [] });
@@ -136,7 +136,7 @@ const copies = {
 for (const [directory, want] of [[join(worktree, "sub", "deep"), "nested"], [join(worktree, "other"), "outer"]]) {
   const playing = [];
   for (const [name, path] of Object.entries(copies)) {
-    const hooks = await (await import(pathToFileURL(path))).ClaudioPlugin({ directory, worktree });
+    const hooks = await (await import(pathToFileURL(path))).default.server({ directory, worktree });
     if (Object.keys(hooks).length > 0) playing.push(name);
   }
   if (playing.join() !== want) throw Error(directory + ": playing [" + playing + "], want [" + want + "]");
@@ -281,5 +281,106 @@ func TestOpenCodePlugin(t *testing.T) {
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Errorf("user plugin was removed: %v", err)
+	}
+}
+
+// TestOpenCode2PluginEventMapping drives the generated plugin's OpenCode 2
+// entry point: hooks belong to one location, while its event stream carries
+// every session on the server.
+func TestOpenCode2PluginEventMapping(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is needed to execute the generated plugin")
+	}
+	const sendHead = "function send(payload) {"
+	source := strings.Replace(OpenCodePluginSource("claudio"), sendHead,
+		sendHead+"\n  globalThis.sent.push(payload); return", 1)
+	root := t.TempDir()
+	path := filepath.Join(root, "claudio.mjs")
+	if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	script := `import { pathToFileURL } from "node:url";
+globalThis.sent = [];
+const [path, root] = process.argv.slice(1);
+const plugin = (await import(pathToFileURL(path))).default;
+if (typeof plugin.id !== "string" || !plugin.id) throw Error("OpenCode 2 needs an id");
+const hooks = {}, queue = [];
+let wake = () => {}, aborted = false;
+const domain = (name) => ({ hook: async (event, fn) => { hooks[name + "." + event] = fn } });
+const parents = { child: "s" };
+const cleanup = await plugin.setup({
+  location: { directory: root, project: { directory: root } },
+  tool: domain("tool"),
+  session: { ...domain("session"), get: async ({ sessionID }) => ({ id: sessionID, parentID: parents[sessionID] }) },
+  event: { async *subscribe({ signal }) {
+    signal.addEventListener("abort", () => { aborted = true; wake() });
+    while (!aborted) { while (queue.length) yield queue.shift(); await new Promise((r) => { wake = r }) }
+  } },
+});
+const settle = () => new Promise((r) => setTimeout(r, 20));
+const ev = async (type, data, directory) => { queue.push({ type, data, location: directory && { directory } }); wake(); await settle() };
+const tool = (event, extra) => hooks["tool.execute." + event]({ sessionID: "s", tool: "shell", input: { command: "git x" }, ...extra });
+await ev("session.execution.succeeded", { sessionID: "elsewhere" });
+await ev("session.created", { sessionID: "elsewhere" }, root + "-other");
+await hooks["session.prompt"]({ sessionID: "s" }); await settle();
+await ev("session.created", { sessionID: "s" }, root);
+await hooks["session.prompt"]({ sessionID: "s" }); await settle();
+await tool("before", {});
+await tool("after", { status: "completed", result: { metadata: { exit: 1 } } });
+await tool("after", { tool: "read", status: "error", error: { message: "File not found" } });
+await tool("after", { tool: "todowrite", input: { todos: [{ status: "pending" }] }, status: "completed", result: {} });
+await tool("after", { tool: "todowrite", input: { todos: [{ status: "completed" }] }, status: "completed", result: {} });
+await ev("permission.asked", { sessionID: "s" });
+await ev("permission.replied", { sessionID: "s", reply: "once" });
+await ev("permission.replied", { sessionID: "s", reply: "reject" });
+await ev("session.compaction.started", { sessionID: "s" });
+await ev("session.compaction.ended", { sessionID: "s" });
+await hooks["session.prompt"]({ sessionID: "child" }); await settle();
+await ev("session.execution.succeeded", { sessionID: "child" });
+await ev("session.execution.interrupted", { sessionID: "s", reason: "superseded" });
+await ev("session.execution.interrupted", { sessionID: "s", reason: "user" });
+await ev("session.execution.failed", { sessionID: "s" });
+await ev("session.execution.succeeded", { sessionID: "s" });
+await ev("session.deleted", { sessionID: "s" }, root);
+await ev("session.execution.succeeded", { sessionID: "s" });
+cleanup();
+if (!aborted) throw Error("cleanup left the event stream open");
+console.log(JSON.stringify(globalThis.sent.map((p) => p.hook_event_name + ":" + (p.tool_response ?? ""))));
+`
+	output, err := exec.Command(node, "--input-type=module", "-e", script, path, root).CombinedOutput()
+	if err != nil {
+		t.Fatalf("generated plugin run: %v\n%s", err, output)
+	}
+	want := `["SessionStart:","UserPromptSubmit:","UserPromptSubmit:","PreToolUse:","PostToolUse:Exit code: 1",` +
+		`"PostToolUseFailure:File not found","PostToolUse:","TodoCreated:","PostToolUse:","TodoCompleted:",` +
+		`"PermissionRequest:","PermissionDenied:","PreCompact:","PostCompact:","SubagentStart:","SubagentStop:",` +
+		`"Stop:","StopFailure:","Stop:","SessionDelete:"]`
+	if got := strings.TrimSpace(string(output)); got != want {
+		t.Errorf("sent events =\n %s\nwant\n %s", got, want)
+	}
+}
+
+// OpenCode 2 refuses two plugins with one id, so a global and a project copy
+// must not share theirs.
+func TestOpenCode2PluginIDPerCopy(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is needed to execute the generated plugin")
+	}
+	paths := []string{filepath.Join(t.TempDir(), "claudio.mjs"), filepath.Join(t.TempDir(), "claudio.mjs")}
+	for _, path := range paths {
+		if err := os.WriteFile(path, []byte(OpenCodePluginSource("claudio")), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script := `import { pathToFileURL } from "node:url";
+const ids = [];
+for (const path of process.argv.slice(1)) ids.push((await import(pathToFileURL(path))).default.id);
+if (!ids.every((id) => id.startsWith("claudio")) || ids[0] === ids[1]) throw Error("ids: " + ids);
+`
+	output, err := exec.Command(node, append([]string{"--input-type=module", "-e", script}, paths...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("generated plugin ids: %v\n%s", err, output)
 	}
 }

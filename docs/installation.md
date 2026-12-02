@@ -243,7 +243,17 @@ exit plays the error sound), `permission.asked` becomes `PermissionRequest`,
 `experimental.session.compacting` as `PreCompact`, `command.execute.before` as
 `UserPromptExpansion`, `session.deleted` as `SessionDelete`, a rejected
 `permission.replied` as `PermissionDenied`, and new or newly completed todos
-in `todo.updated` as `TodoCreated` and `TodoCompleted`. When both a global
+in `todo.updated` as `TodoCreated` and `TodoCompleted`.
+
+Those are OpenCode 1 names. The same file also runs in OpenCode 2, where
+prompts and tool calls come from its `session` and `tool` hooks and the rest
+from its event stream: `session.execution.succeeded`, or an interruption by
+the user, becomes `Stop` (or `SubagentStop`), `session.execution.failed`
+becomes `StopFailure`, a tool that errors becomes `PostToolUseFailure`, and
+todos are read from `todowrite`. OpenCode 2 has no slash command hook, so it
+sends no `UserPromptExpansion`.
+
+When both a global
 and a project plugin are installed, only one plays. Uninstall deletes the file
 only if Claudio wrote it. Restart OpenCode after installing.
 

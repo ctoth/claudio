@@ -23,6 +23,9 @@ release tags and current checkout history.
   follows every prompt submit).
 - The OpenCode plugin also forwards pre-compaction, slash commands, session
   deletion, rejected permissions, and created or completed todos.
+- The OpenCode plugin works with OpenCode 2, which rejected the old one, and
+  with 1.x releases that accept a default-exported `server()`. Run
+  `claudio install --agent opencode` again to update it.
 
 ### Changed
 - Each agent's hook event list now comes from Captain Hook's event catalog,
