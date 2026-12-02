@@ -114,7 +114,7 @@ func TestCatalogRegistryUnknownAgentIsEmpty(t *testing.T) {
 // OpenCodeHooks must list exactly the events the plugin sends.
 func TestOpenCodeRegistryMatchesPluginEvents(t *testing.T) {
 	sent := map[string]bool{}
-	for _, m := range regexp.MustCompile(`hook\(\s*(?:[^,]*\?\s*)?"(\w+)"(?:\s*:\s*"(\w+)")?`).FindAllStringSubmatch(OpenCodePluginSource("claudio"), -1) {
+	for _, m := range regexp.MustCompile(`[^.]hook\(\s*(?:[^,]*\?\s*)?"(\w+)"(?:\s*:\s*"(\w+)")?`).FindAllStringSubmatch(OpenCodePluginSource("claudio"), -1) {
 		for _, name := range m[1:] {
 			if name != "" {
 				sent[name] = true
