@@ -30,6 +30,10 @@ func TestMusePluginManifestHooks(t *testing.T) {
 			t.Errorf("hook %q id = %q, want unique kebab id", h.Event, h.ID)
 		}
 		seen[h.ID] = true
+		// Muse drops a synchronous Interrupt hook.
+		if h.Async != (h.Event == "Interrupt") {
+			t.Errorf("hook %q async = %v", h.Event, h.Async)
+		}
 		if len(h.Command) != 1 || h.Command[0] != `C:\tools\claudio.exe` {
 			t.Errorf("hook %q command = %v, want the claudio executable", h.Event, h.Command)
 		}

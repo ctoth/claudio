@@ -23,6 +23,7 @@ type museHookCapability struct {
 	Event     string   `json:"event"`
 	Command   []string `json:"command"`
 	TimeoutMs int      `json:"timeoutMs"`
+	Async     bool     `json:"async,omitempty"`
 }
 
 type museManifest struct {
@@ -84,6 +85,7 @@ func MusePluginManifest(executablePath string) []byte {
 			Event:     hook.Name,
 			Command:   []string{executablePath},
 			TimeoutMs: 5000,
+			Async:     hook.Name == "Interrupt", // Muse drops a synchronous one
 		})
 	}
 	data, _ := json.MarshalIndent(m, "", "  ") // plain data always marshals
